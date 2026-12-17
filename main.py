@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from db import init_db
+from db import get_connection, init_db
 
 
 @asynccontextmanager
@@ -25,6 +25,11 @@ next_id = 1
 class TaskIn(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     done: bool = False
+
+
+def row_to_task(row):
+    # SQLite stores done as 0/1, the API speaks true/false
+    return {"id": row["id"], "title": row["title"], "done": bool(row["done"])}
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -55,15 +60,18 @@ def create_task(task: TaskIn):
 
 @app.get("/tasks")
 def list_tasks():
-    return tasks
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM tasks").fetchall()
+    return [row_to_task(row) for row in rows]
 
 
 @app.get("/tasks/{task_id}")
 def get_task(task_id: int):
-    for task in tasks:
-        if task["id"] == task_id:
-            return task
-    raise HTTPException(status_code=404, detail="Task not found")
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return row_to_task(row)
 
 
 @app.put("/tasks/{task_id}")
