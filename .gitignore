@@ -1,0 +1,10 @@
+# local database - created automatically on first run
+tasks.db
+*.db-journal
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
