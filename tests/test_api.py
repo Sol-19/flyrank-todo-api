@@ -118,3 +118,25 @@ def test_sql_injection_is_stored_as_plain_text(client):
     r = client.post("/tasks", json={"title": evil})
     assert r.status_code == 201 and r.json()["title"] == evil
     assert len(client.get("/tasks").json()) == 4
+
+
+# --- Extras: search, filter, sort, stats --------------------------------------
+
+def test_search_filter_sort(client):
+    client.put("/tasks/1", json={"title": "Buy milk", "done": True})
+    assert [t["id"] for t in client.get("/tasks?search=milk").json()] == [1]
+    assert [t["id"] for t in client.get("/tasks?search=MILK").json()] == [1]
+    assert [t["id"] for t in client.get("/tasks?done=true").json()] == [1]
+    assert [t["id"] for t in client.get("/tasks?done=false").json()] == [2, 3]
+    titles = [t["title"] for t in client.get("/tasks?sort=title").json()]
+    assert titles == sorted(titles, key=str.lower)
+    assert client.get("/tasks?sort=evil").status_code == 400
+
+
+def test_search_wildcards_stay_parameterized(client):
+    assert client.get("/tasks?search=' OR 1=1 --").json() == []
+
+
+def test_stats(client):
+    client.put("/tasks/2", json={"title": "Read the SQLite docs", "done": True})
+    assert client.get("/stats").json() == {"total": 3, "done": 1, "pending": 2}

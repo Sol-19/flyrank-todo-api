@@ -37,6 +37,11 @@ def init_db():
             )
             """
         )
+        # speeds up GET /tasks?done=... once the table grows
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_done ON tasks (done)")
+
+        # the count check and the three inserts run in one transaction (the `with conn` block),
+        # so a crash halfway through can never leave one or two seed rows behind
         count = conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
         if count == 0:
             conn.executemany("INSERT INTO tasks (title, done) VALUES (?, ?)", SEED_TASKS)

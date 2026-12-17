@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -57,11 +57,40 @@ def create_task(task: TaskIn):
     return row_to_task(row)
 
 
+# ORDER BY can't take a ? placeholder, so the column comes from this fixed map, never from user text
+SORT_COLUMNS = {"id": "id", "title": "title COLLATE NOCASE"}
+
+
 @app.get("/tasks")
-def list_tasks():
+def list_tasks(
+    search: Optional[str] = None,
+    done: Optional[bool] = None,
+    sort: Literal["id", "title"] = "id",
+):
+    query = "SELECT * FROM tasks"
+    conditions, params = [], []
+    if search:
+        conditions.append("title LIKE ?")
+        params.append(f"%{search}%")
+    if done is not None:
+        conditions.append("done = ?")
+        params.append(int(done))
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+    query += f" ORDER BY {SORT_COLUMNS[sort]}"
+
     with get_connection() as conn:
-        rows = conn.execute("SELECT * FROM tasks").fetchall()
+        rows = conn.execute(query, params).fetchall()
     return [row_to_task(row) for row in rows]
+
+
+@app.get("/stats")
+def stats():
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(done), 0) AS done FROM tasks"
+        ).fetchone()
+    return {"total": row["total"], "done": row["done"], "pending": row["total"] - row["done"]}
 
 
 @app.get("/tasks/{task_id}")
