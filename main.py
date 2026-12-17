@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
@@ -17,9 +17,6 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
-
-tasks = []
-next_id = 1
 
 
 class TaskIn(BaseModel):
@@ -78,18 +75,21 @@ def get_task(task_id: int):
 
 @app.put("/tasks/{task_id}")
 def update_task(task_id: int, updated: TaskIn):
-    for task in tasks:
-        if task["id"] == task_id:
-            task["title"] = updated.title
-            task["done"] = updated.done
-            return task
-    raise HTTPException(status_code=404, detail="Task not found")
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "UPDATE tasks SET title = ?, done = ? WHERE id = ?",
+            (updated.title, int(updated.done), task_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Task not found")
+        row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    return row_to_task(row)
 
 
 @app.delete("/tasks/{task_id}", status_code=204)
 def delete_task(task_id: int):
-    for i, task in enumerate(tasks):
-        if task["id"] == task_id:
-            tasks.pop(i)
-            return
-    raise HTTPException(status_code=404, detail="Task not found")
+    with get_connection() as conn:
+        cursor = conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return Response(status_code=204)
