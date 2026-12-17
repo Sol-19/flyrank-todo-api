@@ -51,11 +51,13 @@ def root():
 
 @app.post("/tasks", status_code=201)
 def create_task(task: TaskIn):
-    global next_id
-    new_task = {"id": next_id, "title": task.title, "done": task.done}
-    tasks.append(new_task)
-    next_id += 1
-    return new_task
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO tasks (title, done) VALUES (?, ?)",
+            (task.title, int(task.done)),
+        )
+        row = conn.execute("SELECT * FROM tasks WHERE id = ?", (cursor.lastrowid,)).fetchone()
+    return row_to_task(row)
 
 
 @app.get("/tasks")
